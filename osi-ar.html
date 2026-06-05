@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>OSI 7계층 AR 학습</title>
+  <script src="https://aframe.io/releases/1.4.0/aframe.min.js"></script>
+  <script src="https://raw.githack.com/AR-js-org/AR.js/master/aframe/build/aframe-ar.js"></script>
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+      background: #000;
+      overflow: hidden;
+      width: 100vw;
+      height: 100vh;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    a-scene {
+      position: fixed !important;
+      top: 0 !important; left: 0 !important;
+      width: 100% !important; height: 100% !important;
+    }
+
+    /* ── OVERLAY ── */
+    #ui {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    /* ── HEADER ── */
+    #hdr {
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      background: rgba(4, 6, 22, 0.88);
+      backdrop-filter: blur(6px);
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+      padding: 8px 12px 5px;
+      pointer-events: auto;
+    }
+    .hdr-row1 { display: flex; justify-content: space-between; align-items: center; }
+    #app-title { font-size: 12px; font-weight: 700; color: #00D2FF; letter-spacing: 1px; }
+    #status-text { font-size: 11px; color: #999; margin-top: 2px; }
+    #step-dots { display: flex; gap: 3px; margin-top: 5px; margin-bottom: 2px; }
+    .sdot {
+      flex: 1; height: 3px; border-radius: 2px;
+      background: rgba(255,255,255,0.18);
+      transition: background 0.35s;
+    }
+    .sdot.cur  { background: #00D2FF; }
+    .sdot.done { background: rgba(0,210,255,0.38); }
+
+    /* ── MARKER HINT ── */
+    #mhint {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      color: #fff;
+      background: rgba(0,0,0,0.72);
+      padding: 26px 32px;
+      border-radius: 16px;
+      border: 1px solid rgba(255,255,255,0.18);
+      backdrop-filter: blur(10px);
+      pointer-events: none;
+    }
+    #mhint .ico { font-size: 48px; margin-bottom: 10px; }
+    #mhint .t1  { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+    #mhint .t2  { font-size: 11px; color: rgba(255,255,255,0.55); line-height: 1.6; }
+
+    /* ── AR CONTENT ── */
+    #arc { position: absolute; inset: 0; display: none; }
+
+    /* ── LAYER BLOCKS ── */
+    #lbox {
+      position: absolute;
+      top: 80px;
+      left: 50%; transform: translateX(-50%);
+      width: min(250px, 58vw);
+      display: flex; flex-direction: column; gap: 3px;
+      pointer-events: auto;
+    }
+    .lb {
+      display: flex; align-items: center;
+      padding: 6px 9px;
+      border-radius: 8px;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: border-color 0.2s, box-shadow 0.2s, opacity 0.25s, transform 0.2s;
+      position: relative; overflow: hidden;
+    }
+    .lb::before {
+      content: '';
+      position: absolute; inset: 0;
+      background: rgba(0,0,0,0.32);
+      pointer-events: none;
+    }
+    .lb.sel  { border-color: #fff; transform: scaleX(1.04); }
+    .lb.anim { border-color: #fff; }
+    .lnum {
+      width: 20px; height: 20px;
+      background: rgba(0,0,0,0.45); border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 900; color: #fff;
+      flex-shrink: 0; position: relative; z-index: 1;
+    }
+    .lmid { flex: 1; padding: 0 6px; position: relative; z-index: 1; }
+    .lname  { font-size: 11px; font-weight: 700; color: #fff; line-height: 1.2; }
+    .lproto { font-size: 9px; color: rgba(255,255,255,0.72); margin-top: 1px; }
+    .lpdu {
+      font-size: 9px; font-weight: 700; letter-spacing: .4px;
+      background: rgba(0,0,0,0.45); color: #fff;
+      padding: 2px 6px; border-radius: 3px;
+      position: relative; z-index: 1;
+    }
+
+    /* ── FLOATING TEXT ── */
+    #flt {
+      position: absolute;
+      left: 6px;
+      bottom: 78px;
+      width: 130px;
+      pointer-events: none;
+    }
+    .fi {
+      background: rgba(4,6,22,0.88);
+      color: #fff;
+      border-left: 3px solid #00D2FF;
+      padding: 9px 11px;
+      border-radius: 9px;
+      font-size: 12px; font-weight: 700;
+      margin-bottom: 7px;
+      animation: fin 0.35s ease-out, fout 0.35s ease-in 1.65s forwards;
+    }
+    @keyframes fin  { from { opacity:0; transform: translateX(-20px); } to { opacity:1; transform: none; } }
+    @keyframes fout { from { opacity:1; transform: none; } to { opacity:0; transform: translateX(-20px); } }
+
+    /* ── HEADER CHIPS ── */
+    #chips-wrap {
+      position: absolute;
+      right: 6px;
+      bottom: 78px;
+      width: 98px;
+      pointer-events: none;
+    }
+    #chips-label {
+      font-size: 9px; font-weight: 700; letter-spacing: 1px;
+      color: rgba(255,255,255,0.45);
+      text-align: center;
+      margin-bottom: 5px;
+      text-transform: uppercase;
+    }
+    #chips {
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .chip {
+      padding: 9px 6px;
+      border-radius: 8px; border: 2px solid rgba(255,255,255,0.28);
+      color: #fff; font-size: 13px; font-weight: 900; text-align: center;
+      opacity: 0;
+      animation: csli 0.45s ease-out 0.05s forwards;
+    }
+    @keyframes csli {
+      from { opacity:0; transform: translateX(40px) scale(0.85); }
+      to   { opacity:1; transform: none; }
+    }
+
+    /* ── BOTTOM PANEL ── */
+    #bot {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      background: rgba(4,6,22,0.92);
+      backdrop-filter: blur(8px);
+      border-top: 1px solid rgba(255,255,255,0.1);
+      padding: 10px 12px;
+      pointer-events: auto;
+    }
+
+    /* layer detail popup */
+    #popup {
+      display: none;
+      background: rgba(255,255,255,0.07);
+      border-radius: 10px; border: 1px solid rgba(255,255,255,0.14);
+      padding: 9px 11px; margin-bottom: 9px;
+    }
+    #ptitle {
+      font-size: 12px; font-weight: 700; color: #fff;
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 5px;
+    }
+    .pbadge {
+      font-size: 10px; background: rgba(255,255,255,0.18);
+      color: #fff; padding: 2px 7px; border-radius: 3px;
+    }
+    #pbody { font-size: 10.5px; color: rgba(255,255,255,0.72); line-height: 1.6; }
+    #pbody strong { color: rgba(255,255,255,0.9); }
+
+    /* done message */
+    #donemsg {
+      display: none;
+      text-align: center; padding: 6px; margin-bottom: 7px;
+    }
+    .done-t { color: #2ED573; font-size: 14px; font-weight: 900; margin-bottom: 3px; }
+    .done-s { font-size: 10.5px; color: rgba(255,255,255,0.55); line-height: 1.55; }
+
+    /* buttons */
+    .abtn {
+      width: 100%; padding: 12px;
+      border: none; border-radius: 10px;
+      font-size: 14px; font-weight: 700; cursor: pointer;
+      transition: opacity .15s;
+    }
+    .abtn:active { opacity: .78; }
+    #bstart   { background: linear-gradient(135deg,#00D2FF,#0080FF); color: #fff; }
+    #brestart { display: none; background: linear-gradient(135deg,#2ED573,#00B894); color: #fff; margin-top: 7px; }
+  </style>
+</head>
+<body>
+
+<!-- A-Frame AR Scene -->
+<a-scene
+  embedded
+  arjs="sourceType: webcam; debugUIEnabled: false; detectionMode: mono_and_matrix; matrixCodeType: 3x3;"
+  renderer="antialias: true; alpha: true;"
+  vr-mode-ui="enabled: false"
+>
+  <a-marker preset="hiro" id="ar-marker">
+    <a-plane
+      position="0 0 0" rotation="-90 0 0"
+      width="1" height="1"
+      material="color: #00D2FF; opacity: 0.18; side: double;"
+    ></a-plane>
+  </a-marker>
+  <a-entity camera></a-entity>
+</a-scene>
+
+<!-- UI Overlay -->
+<div id="ui">
+
+  <!-- Header -->
+  <div id="hdr">
+    <div class="hdr-row1">
+      <span id="app-title">OSI 7계층 학습</span>
+    </div>
+    <div id="status-text">마커를 화면에 비춰주세요</div>
+    <div id="step-dots"></div>
+  </div>
+
+  <!-- Marker hint -->
+  <div id="mhint">
+    <div class="t1">마커를 화면 중앙에 맞춰주세요</div>
+    <div class="t2">Hiro 마커를 카메라에 인식시켜주세요</div>
+  </div>
+
+  <!-- AR Content -->
+  <div id="arc">
+    <div id="lbox"></div>       <!-- layer blocks  -->
+    <div id="flt"></div>        <!-- floating text -->
+    <div id="chips-wrap">       <!-- header chips  -->
+      <div id="chips-label">누적 헤더</div>
+      <div id="chips"></div>
+    </div>
+
+    <!-- Bottom panel -->
+    <div id="bot">
+      <div id="popup">
+        <div id="ptitle">
+          <span id="pname"></span>
+          <span class="pbadge" id="ppdu"></span>
+        </div>
+        <div id="pbody"></div>
+      </div>
+      <div id="donemsg">
+        <div class="done-t">캡슐화 완료</div>
+        <div class="done-s">
+          데이터가 OSI 7계층을 모두 통과하였습니다.<br>
+          물리 계층에서 비트 신호로 전송됩니다.
+        </div>
+      </div>
+      <button class="abtn" id="bstart"   onclick="startAnim()">▶ 전송 시작</button>
+      <button class="abtn" id="brestart" onclick="resetAll()">↺ 다시 시작</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ── DATA ── */
+const LAYERS = [
+  {
+    id:7, name:'응용 계층',   en:'Application',
+    color:'#C8E8F8', protocols:'HTTP · FTP · SMTP · DNS',  pdu:'DATA',
+    role:'사용자와 직접 상호작용. 웹 브라우저, 이메일 등 응용 프로그램에 네트워크 서비스를 제공합니다.',
+    float:'데이터 생성 및 응용 처리', header:null
+  },
+  {
+    id:6, name:'표현 계층',   en:'Presentation',
+    color:'#A8D4EE', protocols:'SSL · TLS · JPEG · MPEG',  pdu:'DATA',
+    role:'데이터 형식 변환, 암호화, 압축 담당. 송수신 간 서로 다른 형식을 변환합니다.',
+    float:'암호화 · 압축 적용', header:null
+  },
+  {
+    id:5, name:'세션 계층',   en:'Session',
+    color:'#88C0E4', protocols:'NetBIOS · RPC · POP',      pdu:'DATA',
+    role:'통신 세션의 생성, 유지, 종료를 관리합니다.',
+    float:'세션 연결 및 동기화', header:null
+  },
+  {
+    id:4, name:'전송 계층',   en:'Transport',
+    color:'#68ACDA', protocols:'TCP · UDP · SCTP',          pdu:'SEGMENT',
+    role:'신뢰성 있는 데이터 전송. 흐름 제어, 오류 제어, 포트 번호를 관리합니다.',
+    float:'+ TCP 헤더 추가',
+    header:{ text:'TCP 헤더', color:'#88C0E4' }
+  },
+  {
+    id:3, name:'네트워크 계층', en:'Network',
+    color:'#4898D0', protocols:'IP · ICMP · OSPF',         pdu:'PACKET',
+    role:'IP로 최적 경로를 통한 패킷 라우팅. 네트워크 간 통신을 담당합니다.',
+    float:'+ IP 헤더 추가',
+    header:{ text:'IP 헤더', color:'#68ACDA' }
+  },
+  {
+    id:2, name:'데이터링크 계층', en:'DataLink',
+    color:'#2E80BE', protocols:'Ethernet · HDLC',   pdu:'FRAME',
+    role:'MAC으로 동일 네트워크 내 노드 간 데이터 전송. 오류 감지 및 수정을 담당합니다.',
+    float:'+ MAC 헤더 추가',
+    header:{ text:'MAC 헤더', color:'#4898D0' }
+  },
+  {
+    id:1, name:'물리 계층',   en:'Physical',
+    color:'#1A68A8', protocols:'Ethernet cable · Wi-Fi · 광케이블', pdu:'BIT',
+    role:'데이터를 전기 신호,빛,전파 등 물리 신호로 변환하여 전송 매체를 통해 전달합니다.',
+    float:'비트 신호로 변환, 전송', header:null
+  }
+];
+
+/* ── STATE ── */
+let animating = false;
+let shown     = false;
+
+/* ── INIT ── */
+function init() {
+  buildDots();
+  buildBlocks();
+}
+
+function buildDots() {
+  const c = document.getElementById('step-dots');
+  c.innerHTML = '';
+  LAYERS.forEach(l => {
+    const d = document.createElement('div');
+    d.className = 'sdot';
+    d.id = 'dot' + l.id;
+    c.appendChild(d);
+  });
+}
+
+function buildBlocks() {
+  const c = document.getElementById('lbox');
+  c.innerHTML = '';
+  LAYERS.forEach(l => {
+    const b = document.createElement('div');
+    b.className = 'lb';
+    b.id = 'lb' + l.id;
+    b.style.backgroundColor = l.color;
+    b.innerHTML =
+      `<div class="lnum">${l.id}</div>` +
+      `<div class="lmid"><div class="lname">${l.name}</div><div class="lproto">${l.protocols}</div></div>` +
+      `<div class="lpdu">${l.pdu}</div>`;
+    b.addEventListener('click', () => selectLayer(l));
+    c.appendChild(b);
+  });
+}
+
+/* ── LAYER SELECT ── */
+function selectLayer(l) {
+  if (animating) return;
+  document.querySelectorAll('.lb').forEach(b => b.classList.remove('sel'));
+  document.getElementById('lb' + l.id).classList.add('sel');
+  document.getElementById('status-text').textContent = `선택: Layer ${l.id} · ${l.name}`;
+
+  const popup = document.getElementById('popup');
+  popup.style.display = 'block';
+  popup.style.borderLeft = `3px solid ${l.color}`;
+  document.getElementById('pname').innerHTML =
+    `<span style="color:${l.color}">Layer ${l.id}</span>&nbsp;${l.name} (${l.en})`;
+  document.getElementById('ppdu').textContent  = l.pdu;
+  document.getElementById('pbody').innerHTML   =
+    `<strong>대표 프로토콜:</strong> ${l.protocols}<br><strong>역할:</strong> ${l.role}`;
+}
+
+/* ── ANIMATION ── */
+async function startAnim() {
+  if (animating) return;
+  animating = true;
+
+  document.getElementById('bstart').style.display   = 'none';
+  document.getElementById('brestart').style.display = 'none';
+  document.getElementById('popup').style.display    = 'none';
+  document.getElementById('donemsg').style.display  = 'none';
+  document.getElementById('chips').innerHTML = '';
+  document.getElementById('flt').innerHTML   = '';
+
+  document.querySelectorAll('.lb').forEach(b => {
+    b.classList.remove('sel','anim');
+    b.style.boxShadow = '';
+  });
+  document.querySelectorAll('.sdot').forEach(d => d.className = 'sdot');
+  document.getElementById('status-text').textContent = '캡슐화 진행 중...';
+
+  for (let i = 0; i < LAYERS.length; i++) await step(i);
+
+  done();
+}
+
+function step(i) {
+  return new Promise(resolve => {
+    const l = LAYERS[i];
+    const b = document.getElementById('lb'  + l.id);
+    const d = document.getElementById('dot' + l.id);
+
+    b.classList.add('anim');
+    b.style.boxShadow = `0 0 18px ${l.color}88`;
+    d.classList.add('cur');
+    document.getElementById('status-text').textContent =
+      `Layer ${l.id} · ${l.name} 처리 중`;
+
+    pushFloat(l.float);
+    if (l.header) setTimeout(() => pushChip(l.header), 750);
+
+    setTimeout(() => {
+      b.classList.remove('anim');
+      b.style.boxShadow = '';
+      d.classList.remove('cur');
+      d.classList.add('done');
+      resolve();
+    }, 1900);
+  });
+}
+
+function pushFloat(text) {
+  const el = document.createElement('div');
+  el.className = 'fi';
+  el.textContent = text;
+  document.getElementById('flt').appendChild(el);
+  setTimeout(() => el.remove(), 2200);
+}
+
+function pushChip(h) {
+  const el = document.createElement('div');
+  el.className = 'chip';
+  el.textContent = h.text;
+  el.style.backgroundColor = h.color;
+  document.getElementById('chips').insertBefore(el, document.getElementById('chips').firstChild);
+}
+
+function done() {
+  animating = false;
+  document.querySelectorAll('.lb').forEach(b => {
+    b.classList.remove('anim');
+    b.style.boxShadow = '';
+  });
+  document.querySelectorAll('.sdot').forEach(d => { d.classList.remove('cur'); d.classList.add('done'); });
+  document.getElementById('status-text').textContent = '캡슐화 완료!';
+  document.getElementById('donemsg').style.display  = 'block';
+  document.getElementById('brestart').style.display = 'block';
+}
+
+function resetAll() {
+  animating = false;
+  document.getElementById('chips').innerHTML = '';
+  document.getElementById('flt').innerHTML   = '';
+  document.getElementById('donemsg').style.display  = 'none';
+  document.getElementById('brestart').style.display = 'none';
+  document.getElementById('bstart').style.display   = 'block';
+  document.getElementById('popup').style.display    = 'none';
+  document.getElementById('status-text').textContent = '계층을 터치하거나 전송을 시작하세요';
+  document.querySelectorAll('.lb').forEach(b => {
+    b.classList.remove('anim','sel');
+    b.style.boxShadow = '';
+  });
+  document.querySelectorAll('.sdot').forEach(d => d.className = 'sdot');
+}
+
+/* ── CONTENT VISIBILITY ── */
+function showContent() {
+  if (shown) return;
+  shown = true;
+  document.getElementById('mhint').style.display = 'none';
+  document.getElementById('arc').style.display   = 'block';
+  document.getElementById('status-text').textContent = '계층을 터치하거나 전송을 시작하세요';
+}
+
+function hideContent() {
+  shown = false;
+  document.getElementById('mhint').style.display = 'block';
+  document.getElementById('arc').style.display   = 'none';
+}
+
+/* ── AR EVENTS ── */
+document.addEventListener('DOMContentLoaded', () => {
+  init();
+  const marker = document.getElementById('ar-marker');
+  if (marker) {
+    marker.addEventListener('markerFound', showContent);
+    marker.addEventListener('markerLost',  hideContent);
+  }
+});
+</script>
+</body>
+</html>
